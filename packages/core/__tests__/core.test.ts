@@ -1,12 +1,9 @@
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import * as core from '../src/core'
+import * as core from '../src/core.js'
 import {HttpClient} from '@actions/http-client'
-import {toCommandProperties} from '../src/utils'
-import * as uuid from 'uuid'
-
-jest.mock('uuid')
+import {toCommandProperties} from '../src/utils.js'
 
 /* eslint-disable @typescript-eslint/unbound-method */
 
@@ -43,17 +40,30 @@ const testEnvVars = {
   GITHUB_PATH: '',
   GITHUB_ENV: '',
   GITHUB_OUTPUT: '',
-  GITHUB_STATE: ''
+  GITHUB_STATE: '',
+  GITHUB_ARTIFACTS: ''
 }
 
 const UUID = '9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d'
 const DELIMITER = `ghadelimiter_${UUID}`
 
+jest.mock('crypto', () => ({
+  ...jest.requireActual('crypto'),
+  randomUUID: jest.fn(() => UUID)
+}))
+
+const TEMP_DIR = path.join(__dirname, '_temp')
+
 describe('@actions/core', () => {
   beforeAll(() => {
-    const filePath = path.join(__dirname, `test`)
+    const filePath = TEMP_DIR
     if (!fs.existsSync(filePath)) {
       fs.mkdirSync(filePath)
+    } else {
+      // Clear out the temp directory
+      for (const file of fs.readdirSync(filePath)) {
+        fs.unlinkSync(path.join(filePath, file))
+      }
     }
   })
 
@@ -62,10 +72,6 @@ describe('@actions/core', () => {
       process.env[key] = testEnvVars[key as keyof typeof testEnvVars]
     }
     process.stdout.write = jest.fn()
-
-    jest.spyOn(uuid, 'v4').mockImplementation(() => {
-      return UUID
-    })
   })
 
   afterEach(() => {
@@ -141,7 +147,7 @@ describe('@actions/core', () => {
       `Unexpected input: value should not contain the delimiter "${DELIMITER}"`
     )
 
-    const filePath = path.join(__dirname, `test/${command}`)
+    const filePath = path.join(TEMP_DIR, command)
     fs.unlinkSync(filePath)
   })
 
@@ -155,7 +161,7 @@ describe('@actions/core', () => {
       `Unexpected input: name should not contain the delimiter "${DELIMITER}"`
     )
 
-    const filePath = path.join(__dirname, `test/${command}`)
+    const filePath = path.join(TEMP_DIR, command)
     fs.unlinkSync(filePath)
   })
 
@@ -347,7 +353,7 @@ describe('@actions/core', () => {
       `Unexpected input: value should not contain the delimiter "${DELIMITER}"`
     )
 
-    const filePath = path.join(__dirname, `test/${command}`)
+    const filePath = path.join(TEMP_DIR, command)
     fs.unlinkSync(filePath)
   })
 
@@ -361,7 +367,7 @@ describe('@actions/core', () => {
       `Unexpected input: name should not contain the delimiter "${DELIMITER}"`
     )
 
-    const filePath = path.join(__dirname, `test/${command}`)
+    const filePath = path.join(TEMP_DIR, command)
     fs.unlinkSync(filePath)
   })
 
@@ -585,7 +591,7 @@ describe('@actions/core', () => {
       `Unexpected input: value should not contain the delimiter "${DELIMITER}"`
     )
 
-    const filePath = path.join(__dirname, `test/${command}`)
+    const filePath = path.join(TEMP_DIR, command)
     fs.unlinkSync(filePath)
   })
 
@@ -599,7 +605,7 @@ describe('@actions/core', () => {
       `Unexpected input: name should not contain the delimiter "${DELIMITER}"`
     )
 
-    const filePath = path.join(__dirname, `test/${command}`)
+    const filePath = path.join(TEMP_DIR, command)
     fs.unlinkSync(filePath)
   })
 
@@ -629,6 +635,91 @@ describe('@actions/core', () => {
     core.setCommandEcho(false)
     assertWriteCalls([`::echo::off${os.EOL}`])
   })
+
+  it('declareArtifact writes a file path to the artifacts file', () => {
+    const command = 'ARTIFACTS'
+    createFileCommandFile(command)
+    core.declareArtifact('dist/app.tar.gz')
+    verifyFileCommand(command, `dist/app.tar.gz${os.EOL}`)
+  })
+
+  it('declareArtifact writes an OCI subject to the artifacts file', () => {
+    const command = 'ARTIFACTS'
+    const subject = `ghcr.io/octocat/app:1.0.0@sha256:${'a'.repeat(64)}`
+    createFileCommandFile(command)
+    core.declareArtifact(subject)
+    verifyFileCommand(command, `${subject}${os.EOL}`)
+  })
+
+  it('declareArtifact writes one line per declaration', () => {
+    const command = 'ARTIFACTS'
+    createFileCommandFile(command)
+    core.declareArtifact('dist/app.tar.gz')
+    core.declareArtifact('file://#notes.txt')
+    verifyFileCommand(
+      command,
+      `dist/app.tar.gz${os.EOL}file://#notes.txt${os.EOL}`
+    )
+  })
+
+  it('declareArtifact trims surrounding whitespace', () => {
+    const command = 'ARTIFACTS'
+    createFileCommandFile(command)
+    core.declareArtifact('  dist/app.tar.gz\t')
+    core.declareArtifact(`dist/app.zip${os.EOL}`)
+    verifyFileCommand(command, `dist/app.tar.gz${os.EOL}dist/app.zip${os.EOL}`)
+  })
+
+  it('declareArtifact does not allow empty values', () => {
+    const command = 'ARTIFACTS'
+    createFileCommandFile(command)
+    expect(() => core.declareArtifact('')).toThrow('Artifact must not be empty')
+    expect(() => core.declareArtifact(' \t ')).toThrow(
+      'Artifact must not be empty'
+    )
+    verifyFileCommand(command, '')
+  })
+
+  it('declareArtifact does not allow line breaks', () => {
+    const command = 'ARTIFACTS'
+    createFileCommandFile(command)
+    for (const value of [
+      'dist/a\ndist/b',
+      'dist/a\r\ndist/b',
+      'dist/a\rdist/b'
+    ]) {
+      expect(() => core.declareArtifact(value)).toThrow(
+        `Artifact must not contain line breaks: ${JSON.stringify(value)}`
+      )
+    }
+    verifyFileCommand(command, '')
+  })
+
+  it('declareArtifact does not allow values that would be read as comments', () => {
+    const command = 'ARTIFACTS'
+    createFileCommandFile(command)
+    expect(() => core.declareArtifact('#notes.txt')).toThrow(
+      `Artifact "#notes.txt" would be ignored as a comment. To declare a file whose name starts with '#', prefix the path with 'file://'`
+    )
+    expect(() => core.declareArtifact('  # notes.txt')).toThrow(
+      'would be ignored as a comment'
+    )
+    verifyFileCommand(command, '')
+  })
+
+  it('declareArtifact skips the declaration when GITHUB_ARTIFACTS is not set', () => {
+    core.declareArtifact('dist/app.tar.gz')
+    assertWriteCalls([
+      `::debug::Skipping artifact declaration "dist/app.tar.gz": $GITHUB_ARTIFACTS is not set. Artifact declarations require runner version 2.336.0 or later.${os.EOL}`
+    ])
+  })
+
+  it('declareArtifact validates the value when GITHUB_ARTIFACTS is not set', () => {
+    expect(() => core.declareArtifact('dist/a\ndist/b')).toThrow(
+      'Artifact must not contain line breaks'
+    )
+    expect(process.stdout.write).not.toHaveBeenCalled()
+  })
 })
 
 // Assert that process.stdout.write calls called only with the given arguments.
@@ -641,7 +732,7 @@ function assertWriteCalls(calls: string[]): void {
 }
 
 function createFileCommandFile(command: string): void {
-  const filePath = path.join(__dirname, `test/${command}`)
+  const filePath = path.join(__dirname, `_temp/${command}`)
   process.env[`GITHUB_${command}`] = filePath
   fs.appendFileSync(filePath, '', {
     encoding: 'utf8'
@@ -649,7 +740,7 @@ function createFileCommandFile(command: string): void {
 }
 
 function verifyFileCommand(command: string, expectedContents: string): void {
-  const filePath = path.join(__dirname, `test/${command}`)
+  const filePath = path.join(__dirname, `_temp/${command}`)
   const contents = fs.readFileSync(filePath, 'utf8')
   try {
     expect(contents).toEqual(expectedContents)
@@ -672,5 +763,8 @@ describe('oidc-client-tests', () => {
     const http = new HttpClient('actions/oidc-client')
     const res = await http.get(getTokenEndPoint())
     expect(res.message.statusCode).toBe(200)
+    // Consume the response to close the socket
+    await res.readBody()
+    res.message.destroy()
   })
 })
