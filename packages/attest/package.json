@@ -43,7 +43,7 @@
   },
   "devDependencies": {
     "@sigstore/mock": "^0.12.1",
-    "@sigstore/rekor-types": "^5.0.0",
+    "@sigstore/rekor-types": "^4.0.0",
     "@types/jsonwebtoken": "^9.0.10",
     "nock": "^13.5.6",
     "undici": "^6.29.2"
