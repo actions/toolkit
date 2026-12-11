@@ -42,19 +42,19 @@
     "url": "https://github.com/actions/toolkit/issues"
   },
   "devDependencies": {
-    "@sigstore/mock": "^0.10.0",
-    "@sigstore/rekor-types": "^3.0.0",
-    "@types/jsonwebtoken": "^9.0.6",
-    "nock": "^13.5.1",
-    "undici": "^6.23.0"
+    "@sigstore/mock": "^0.12.1",
+    "@sigstore/rekor-types": "^4.0.0",
+    "@types/jsonwebtoken": "^9.0.10",
+    "nock": "^13.5.6",
+    "undici": "^6.29.2"
   },
   "dependencies": {
-    "@actions/core": "^3.0.0",
-    "@actions/github": "^9.0.0",
-    "@actions/http-client": "^4.0.0",
-    "@octokit/plugin-retry": "^8.0.3",
-    "@sigstore/bundle": "^3.1.0",
-    "@sigstore/sign": "^3.1.0",
+    "@actions/core": "^3.0.1",
+    "@actions/github": "^9.1.1",
+    "@actions/http-client": "^4.0.1",
+    "@octokit/plugin-retry": "^8.1.1",
+    "@sigstore/bundle": "^4.0.0",
+    "@sigstore/sign": "^4.1.1",
     "jose": "^5.10.0"
   }
 }
