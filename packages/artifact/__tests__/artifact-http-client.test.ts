@@ -350,13 +350,17 @@ describe('artifact-http-client', () => {
     let sleepSpy: jest.SpyInstance
     let randomSpy: jest.SpyInstance | undefined
 
+    const artifact = {
+      workflowRunBackendId: '1234',
+      workflowJobRunBackendId: '5678',
+      name: 'artifact'
+    }
+
     const createArtifact = async (
       options?: Parameters<typeof internalArtifactTwirpClient>[0]
     ): Promise<unknown> =>
       internalArtifactTwirpClient(options).CreateArtifact({
-        workflowRunBackendId: '1234',
-        workflowJobRunBackendId: '5678',
-        name: 'artifact',
+        ...artifact,
         version: 4
       })
 
@@ -413,6 +417,67 @@ describe('artifact-http-client', () => {
       sleepSpy.mockRestore()
       randomSpy?.mockRestore()
       randomSpy = undefined
+    })
+
+    it.each(['ListArtifacts', 'GetSignedArtifactURL'] as const)(
+      'retries %s after a connection reset',
+      async method => {
+        const post = mockResponses()
+        post.mockRejectedValueOnce(
+          Object.assign(new Error(), {code: 'ECONNRESET'})
+        )
+        const client = internalArtifactTwirpClient(clientOptions)
+        await client[method](artifact)
+        expect(post).toHaveBeenCalledTimes(2)
+        expect(sleepTimes()).toEqual([clientOptions.retryIntervalMs])
+      }
+    )
+
+    it.each(['CreateArtifact', 'FinalizeArtifact', 'DeleteArtifact'] as const)(
+      'does not replay %s after a connection reset',
+      async method => {
+        const cause = Object.assign(new Error(), {code: 'ECONNRESET'})
+        const post = mockResponses().mockRejectedValueOnce(cause)
+        const client = internalArtifactTwirpClient(clientOptions)
+        const request = {...artifact, version: 4, size: '123'}
+        await expect(client[method](request)).rejects.toMatchObject({
+          name: 'NetworkError',
+          message: expect.stringContaining(`Failed to ${method}`),
+          code: cause.code,
+          cause
+        })
+        expect(post).toHaveBeenCalledTimes(1)
+        expect(sleepTimes()).toEqual([])
+      }
+    )
+
+    it('counts network errors and HTTP responses against the same attempt limit', async () => {
+      const cause = Object.assign(new Error(), {code: 'ETIMEDOUT'})
+      const post = mockResponses(serverError()).mockRejectedValueOnce(cause)
+      const client = internalArtifactTwirpClient({
+        ...clientOptions,
+        maxAttempts: 2
+      })
+      await expect(client.ListArtifacts(artifact)).rejects.toMatchObject({
+        code: cause.code,
+        cause
+      })
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(sleepTimes()).toEqual([clientOptions.retryIntervalMs])
+    })
+
+    it('respects the remaining wait budget after a network error', async () => {
+      const cause = Object.assign(new Error(), {code: 'ECONNREFUSED'})
+      const post = mockResponses(rateLimited('120')).mockRejectedValueOnce(
+        cause
+      )
+      const client = internalArtifactTwirpClient(clientOptions)
+      await expect(client.ListArtifacts(artifact)).rejects.toMatchObject({
+        code: cause.code,
+        cause
+      })
+      expect(post).toHaveBeenCalledTimes(2)
+      expect(sleepTimes()).toEqual([120000])
     })
 
     it.each([
