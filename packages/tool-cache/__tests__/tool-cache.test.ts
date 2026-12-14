@@ -360,6 +360,47 @@ describe('@actions/tool-cache', function () {
         }
       }
     )
+    it.each(['pwsh', 'powershell'])(
+      'unzip rejects entries outside the destination (%s)',
+      async powershellTool => {
+        const tempDir = path.join(__dirname, 'test-zip-traversal')
+        const originalPath = process.env['PATH']
+        try {
+          await io.mkdirP(tempDir)
+          const sourceFile = path.join(tempDir, 'source.txt')
+          fs.writeFileSync(sourceFile, 'escaped')
+
+          // create a zip whose only entry is ../outside.txt
+          const zipFile = path.join(tempDir, 'traversal.zip')
+          const powershellPath =
+            (await io.which('pwsh', false)) ||
+            (await io.which('powershell', true))
+          await exec.exec(`"${powershellPath}"`, [
+            '-NoLogo',
+            '-Sta',
+            '-NoProfile',
+            '-NonInteractive',
+            '-ExecutionPolicy',
+            'Unrestricted',
+            '-Command',
+            `$ErrorActionPreference = 'Stop' ; Add-Type -AssemblyName System.IO.Compression ; Add-Type -AssemblyName System.IO.Compression.FileSystem ; $zip = [System.IO.Compression.ZipFile]::Open('${zipFile.replace(/'/g, "''")}', 'Create') ; try { [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, '${sourceFile.replace(/'/g, "''")}', '../outside.txt') } finally { $zip.Dispose() }`
+          ])
+
+          if (powershellTool === 'powershell') {
+            //remove pwsh from PATH temporarily to test fallback case
+            process.env['PATH'] = removePWSHFromPath(process.env['PATH'])
+          }
+
+          const destDir = path.join(tempDir, 'unzip-dest')
+          await io.mkdirP(destDir)
+          await expect(tc.extractZip(zipFile, destDir)).rejects.toThrow()
+          expect(fs.existsSync(path.join(tempDir, 'outside.txt'))).toBe(false)
+        } finally {
+          process.env['PATH'] = originalPath
+          await io.rmRF(tempDir)
+        }
+      }
+    )
   } else if (IS_MAC) {
     it('extract .xar', async () => {
       const tempDir = path.join(tempPath, 'test-install.xar')
