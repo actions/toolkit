@@ -54,7 +54,7 @@
     "@actions/http-client": "^4.0.1",
     "@octokit/plugin-retry": "^8.1.1",
     "@sigstore/bundle": "^4.0.0",
-    "@sigstore/sign": "^4.1.1",
+    "@sigstore/sign": "^5.1.2",
     "jose": "^5.10.0"
   }
 }
