@@ -360,6 +360,47 @@ describe('@actions/tool-cache', function () {
         }
       }
     )
+    it.each(['pwsh', 'powershell'])(
+      'unzip rejects entries outside the destination (%s)',
+      async powershellTool => {
+        const tempDir = path.join(__dirname, 'test-zip-traversal')
+        const originalPath = process.env['PATH']
+        try {
+          await io.mkdirP(tempDir)
+          const sourceFile = path.join(tempDir, 'source.txt')
+          fs.writeFileSync(sourceFile, 'escaped')
+
+          // create a zip whose only entry is ../outside.txt
+          const zipFile = path.join(tempDir, 'traversal.zip')
+          const powershellPath =
+            (await io.which('pwsh', false)) ||
+            (await io.which('powershell', true))
+          await exec.exec(`"${powershellPath}"`, [
+            '-NoLogo',
+            '-Sta',
+            '-NoProfile',
+            '-NonInteractive',
+            '-ExecutionPolicy',
+            'Unrestricted',
+            '-Command',
+            `$ErrorActionPreference = 'Stop' ; Add-Type -AssemblyName System.IO.Compression ; Add-Type -AssemblyName System.IO.Compression.FileSystem ; $zip = [System.IO.Compression.ZipFile]::Open('${zipFile.replace(/'/g, "''")}', 'Create') ; try { [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, '${sourceFile.replace(/'/g, "''")}', '../outside.txt') } finally { $zip.Dispose() }`
+          ])
+
+          if (powershellTool === 'powershell') {
+            //remove pwsh from PATH temporarily to test fallback case
+            process.env['PATH'] = removePWSHFromPath(process.env['PATH'])
+          }
+
+          const destDir = path.join(tempDir, 'unzip-dest')
+          await io.mkdirP(destDir)
+          await expect(tc.extractZip(zipFile, destDir)).rejects.toThrow()
+          expect(fs.existsSync(path.join(tempDir, 'outside.txt'))).toBe(false)
+        } finally {
+          process.env['PATH'] = originalPath
+          await io.rmRF(tempDir)
+        }
+      }
+    )
   } else if (IS_MAC) {
     it('extract .xar', async () => {
       const tempDir = path.join(tempPath, 'test-install.xar')
@@ -637,68 +678,78 @@ describe('@actions/tool-cache', function () {
     }
   )
 
-  it('installs a zip and extracts it to specified directory', async function () {
-    const tempDir = path.join(__dirname, 'test-install-zip')
-    try {
-      await io.mkdirP(tempDir)
-
-      // stage the layout for a zip file:
-      //   file.txt
-      //   folder/nested-file.txt
-      const stagingDir = path.join(tempDir, 'zip-staging')
-      await io.mkdirP(path.join(stagingDir, 'folder'))
-      fs.writeFileSync(path.join(stagingDir, 'file.txt'), 'originalText')
-      fs.writeFileSync(path.join(stagingDir, 'folder', 'nested-file.txt'), '')
-
-      // create the zip
-      const zipFile = path.join(tempDir, 'test.zip')
-      await io.rmRF(zipFile)
-      if (IS_WINDOWS) {
-        const escapedStagingPath = stagingDir.replace(/'/g, "''") // double-up single quotes
-        const escapedZipFile = zipFile.replace(/'/g, "''")
-        const powershellPath =
-          (await io.which('pwsh', false)) ||
-          (await io.which('powershell', true))
-        const args = [
-          '-NoLogo',
-          '-Sta',
-          '-NoProfile',
-          '-NonInteractive',
-          '-ExecutionPolicy',
-          'Unrestricted',
-          '-Command',
-          `$ErrorActionPreference = 'Stop' ; Add-Type -AssemblyName System.IO.Compression.FileSystem ; [System.IO.Compression.ZipFile]::CreateFromDirectory('${escapedStagingPath}', '${escapedZipFile}')`
-        ]
-        await exec.exec(`"${powershellPath}"`, args)
-      } else {
-        const zipPath: string = await io.which('zip', true)
-        await exec.exec(zipPath, [zipFile, '-r', '.'], {cwd: stagingDir})
-      }
-
-      const destDir = path.join(__dirname, 'unzip-dest')
-      await io.rmRF(destDir)
-      await io.mkdirP(destDir)
+  it.each(['pwsh', 'powershell'])(
+    'installs a zip and extracts it to specified directory (%s)',
+    async powershellTool => {
+      const tempDir = path.join(__dirname, 'test-install-zip')
+      const originalPath = process.env['PATH']
       try {
-        fs.writeFileSync(path.join(destDir, 'file.txt'), 'overwriteMe')
-        const extPath: string = await tc.extractZip(zipFile, destDir)
-        await tc.cacheDir(extPath, 'foo', '1.1.0')
-        const toolPath: string = tc.find('foo', '1.1.0')
-        expect(fs.existsSync(toolPath)).toBeTruthy()
-        expect(fs.existsSync(`${toolPath}.complete`)).toBeTruthy()
-        expect(fs.existsSync(path.join(toolPath, 'file.txt'))).toBeTruthy()
-        expect(fs.readFileSync(path.join(toolPath, 'file.txt'), 'utf8')).toBe(
-          'originalText'
-        )
-        expect(
-          fs.existsSync(path.join(toolPath, 'folder', 'nested-file.txt'))
-        ).toBeTruthy()
-      } finally {
+        await io.mkdirP(tempDir)
+
+        // stage the layout for a zip file:
+        //   file.txt
+        //   folder/nested-file.txt
+        const stagingDir = path.join(tempDir, 'zip-staging')
+        await io.mkdirP(path.join(stagingDir, 'folder'))
+        fs.writeFileSync(path.join(stagingDir, 'file.txt'), 'originalText')
+        fs.writeFileSync(path.join(stagingDir, 'folder', 'nested-file.txt'), '')
+
+        // create the zip
+        const zipFile = path.join(tempDir, 'test.zip')
+        await io.rmRF(zipFile)
+        if (IS_WINDOWS) {
+          const escapedStagingPath = stagingDir.replace(/'/g, "''") // double-up single quotes
+          const escapedZipFile = zipFile.replace(/'/g, "''")
+          const powershellPath =
+            (await io.which('pwsh', false)) ||
+            (await io.which('powershell', true))
+          const args = [
+            '-NoLogo',
+            '-Sta',
+            '-NoProfile',
+            '-NonInteractive',
+            '-ExecutionPolicy',
+            'Unrestricted',
+            '-Command',
+            `$ErrorActionPreference = 'Stop' ; Add-Type -AssemblyName System.IO.Compression.FileSystem ; [System.IO.Compression.ZipFile]::CreateFromDirectory('${escapedStagingPath}', '${escapedZipFile}')`
+          ]
+          await exec.exec(`"${powershellPath}"`, args)
+        } else {
+          const zipPath: string = await io.which('zip', true)
+          await exec.exec(zipPath, [zipFile, '-r', '.'], {cwd: stagingDir})
+        }
+
+        if (powershellTool === 'powershell' && IS_WINDOWS) {
+          //remove pwsh from PATH temporarily to test fallback case
+          process.env['PATH'] = removePWSHFromPath(process.env['PATH'])
+        }
+
+        const destDir = path.join(__dirname, 'unzip-dest')
         await io.rmRF(destDir)
+        await io.mkdirP(destDir)
+        try {
+          fs.writeFileSync(path.join(destDir, 'file.txt'), 'overwriteMe')
+          const extPath: string = await tc.extractZip(zipFile, destDir)
+          await tc.cacheDir(extPath, 'foo', '1.1.0')
+          const toolPath: string = tc.find('foo', '1.1.0')
+          expect(fs.existsSync(toolPath)).toBeTruthy()
+          expect(fs.existsSync(`${toolPath}.complete`)).toBeTruthy()
+          expect(fs.existsSync(path.join(toolPath, 'file.txt'))).toBeTruthy()
+          expect(fs.readFileSync(path.join(toolPath, 'file.txt'), 'utf8')).toBe(
+            'originalText'
+          )
+          expect(
+            fs.existsSync(path.join(toolPath, 'folder', 'nested-file.txt'))
+          ).toBeTruthy()
+        } finally {
+          await io.rmRF(destDir)
+        }
+      } finally {
+        await io.rmRF(tempDir)
+        process.env['PATH'] = originalPath
       }
-    } finally {
-      await io.rmRF(tempDir)
     }
-  })
+  )
 
   it('extract zip to a directory that does not exist', async function () {
     const tempDir = path.join(__dirname, 'test-install-zip')
