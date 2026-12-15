@@ -1,6 +1,6 @@
 {
   "name": "@actions/attest",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "description": "Actions attestation lib",
   "keywords": [
     "github",

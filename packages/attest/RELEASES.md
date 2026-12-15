@@ -1,5 +1,15 @@
 # @actions/attest Releases
 
+## 3.2.1
+
+- Update dependencies [#2616](https://github.com/actions/toolkit/pull/2616)
+  - Bump `@actions/core` to `^3.0.1`
+  - Bump `@actions/github` to `^9.1.1`
+  - Bump `@actions/http-client` to `^4.0.1`
+  - Bump `@octokit/plugin-retry` to `^8.1.1`
+  - Bump `@sigstore/bundle` to `^4.0.0`
+  - Bump `@sigstore/sign` to `^4.1.1`
+
 ## 3.2.0
 
 - Add custom user-agent for more API calls [#2321](https://github.com/actions/toolkit/pull/2321)
