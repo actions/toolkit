@@ -361,6 +361,7 @@ export class ToolRunner extends events.EventEmitter {
       ignoreReturnCode: options.ignoreReturnCode || false,
       delay: options.delay || 10000
     }
+    result.signal = options.signal
     result.outStream = options.outStream || <stream.Writable>process.stdout
     result.errStream = options.errStream || <stream.Writable>process.stderr
     return result
@@ -379,6 +380,7 @@ export class ToolRunner extends events.EventEmitter {
     if (options.windowsVerbatimArguments) {
       result.argv0 = `"${toolPath}"`
     }
+    result.signal = options.signal
     return result
   }
 
@@ -433,12 +435,28 @@ export class ToolRunner extends events.EventEmitter {
         return reject(new Error(`The cwd: ${this.options.cwd} does not exist!`))
       }
 
+      if (this.options.signal?.aborted) {
+        return reject(
+          this.options.signal.reason ??
+            new Error('The process was aborted before it was spawned!')
+        )
+      }
+
       const fileName = this._getSpawnFileName()
-      const cp = child.spawn(
-        fileName,
-        this._getSpawnArgs(optionsNonNull),
-        this._getSpawnOptions(this.options, fileName)
-      )
+      let cp: child.ChildProcess
+      try {
+        cp = child.spawn(
+          fileName,
+          this._getSpawnArgs(optionsNonNull),
+          this._getSpawnOptions(this.options, fileName)
+        )
+      } catch (err) {
+        // e.g. options.signal is not a valid AbortSignal: spawn() throws
+        // synchronously and the exception would otherwise escape the
+        // promise executor, leaving exec() pending forever
+        const error = err instanceof Error ? err : new Error(String(err))
+        return reject(error)
+      }
 
       let stdbuffer = ''
       if (cp.stdout) {
@@ -497,13 +515,16 @@ export class ToolRunner extends events.EventEmitter {
       cp.on('error', (err: Error) => {
         state.processError = err.message
         state.processExited = true
-        state.processClosed = true
+        state.processAborted = optionsNonNull.signal?.aborted || false
+        state.processAbortedError = err
+        state.processClosed = !state.processAborted && err.name !== 'AbortError'
         state.CheckComplete()
       })
 
       cp.on('exit', (code: number) => {
         state.processExitCode = code
         state.processExited = true
+        state.processAborted = optionsNonNull.signal?.aborted || false
         this._debug(`Exit code ${code} received from tool '${this.toolPath}'`)
         state.CheckComplete()
       })
@@ -627,6 +648,8 @@ class ExecState extends events.EventEmitter {
   processError = ''
   processExitCode = 0
   processExited = false // tracks whether the process has exited
+  processAborted = false // tracks whether the process was aborted
+  processAbortedError: Error | null = null // tracks the process aborted error
   processStderr = false // tracks whether stderr was written to
   private delay = 10000 // 10 seconds
   private done = false
@@ -654,7 +677,9 @@ class ExecState extends events.EventEmitter {
     // determine whether there is an error
     let error: Error | undefined
     if (this.processExited) {
-      if (this.processError) {
+      if (this.processAborted && this.processAbortedError) {
+        error = this.processAbortedError
+      } else if (this.processError) {
         error = new Error(
           `There was an error when attempting to execute the process '${this.toolPath}'. This may indicate the process failed to start. Error: ${this.processError}`
         )

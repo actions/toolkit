@@ -509,6 +509,81 @@ describe('@actions/exec', () => {
     fs.unlinkSync(semaphorePath)
   }, 10000)
 
+  it('Kills a running process when the abort signal is aborted', async function () {
+    const semaphorePath = path.join(getTestTemp(), 'child-process-abort.txt')
+    fs.writeFileSync(semaphorePath, '')
+
+    const nodePath = await io.which('node', true)
+    // wait-for-file keeps the child process alive while the file exists
+    const waitForFileScript: string = path.join(
+      __dirname,
+      'scripts',
+      'wait-for-file.cjs'
+    )
+    const controller = new AbortController()
+    const _testExecOptions = getExecOptions()
+    _testExecOptions.signal = controller.signal
+    _testExecOptions.delay = 500
+
+    const promise = exec.exec(
+      `"${nodePath}"`,
+      [waitForFileScript, `file=${semaphorePath}`],
+      _testExecOptions
+    )
+
+    setTimeout(() => controller.abort(), 2000)
+
+    await expect(promise).rejects.toMatchObject({
+      name: 'AbortError'
+    })
+
+    fs.unlinkSync(semaphorePath)
+  }, 15000)
+
+  it('Exec rejects without spawning when the abort signal is already aborted', async () => {
+    const nodePath = await io.which('node', true)
+    const controller = new AbortController()
+    controller.abort()
+    const _testExecOptions = getExecOptions()
+    _testExecOptions.signal = controller.signal
+
+    const spawn = jest.spyOn(
+      jest.requireActual<typeof childProcess>('child_process'),
+      'spawn'
+    )
+    try {
+      await expect(
+        exec.exec(
+          `"${nodePath}"`,
+          ['-e', 'console.log("should not run")'],
+          _testExecOptions
+        )
+      ).rejects.toMatchObject({
+        name: 'AbortError'
+      })
+      expect(spawn).not.toHaveBeenCalled()
+    } finally {
+      spawn.mockRestore()
+    }
+  })
+
+  it('Exec rejects when the signal option is not a valid AbortSignal', async () => {
+    const nodePath = await io.which('node', true)
+    // passing the AbortController itself instead of its signal makes
+    // child.spawn throw synchronously during validation
+    const controller = new AbortController()
+    const _testExecOptions = getExecOptions()
+    _testExecOptions.signal = controller as unknown as AbortSignal
+
+    await expect(
+      exec.exec(
+        `"${nodePath}"`,
+        ['-e', 'console.log("should not run")'],
+        _testExecOptions
+      )
+    ).rejects.toThrow()
+  })
+
   it('Exec roots relative tool path using unrooted options.cwd', async () => {
     let exitCode: number
     let command: string
