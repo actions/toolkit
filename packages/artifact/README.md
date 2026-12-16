@@ -47,6 +47,8 @@ The release of `@actions/artifact@v2` (including `upload-artifact@v4` and `downl
 
     Due to how Artifacts are created in this new version, it is no longer possible to upload to the same named Artifact multiple times. You must either split the uploads into multiple Artifacts with different names, or only upload once.
 
+    If the connection drops while finalizing an upload, the artifact may already exist. Check the current run for the artifact and verify its identity before trying another upload. The client retries recognized network errors when listing artifacts or fetching a download URL for the current run. It does not replay create, finalize or delete requests on those errors.
+
 3. Limit of Artifacts for an individual job.
 
     Each job in a workflow run now has a limit of 10 artifacts.

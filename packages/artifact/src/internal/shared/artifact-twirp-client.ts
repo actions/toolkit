@@ -62,18 +62,28 @@ class ArtifactHttpClient implements Rpc {
       'Content-Type': contentType
     }
     try {
-      const {body} = await this.retryableRequest(async () =>
-        this.httpClient.post(url, JSON.stringify(data), headers)
+      // A lost response doesn't tell us whether a write already took effect.
+      const retryNetworkErrors =
+        method === 'ListArtifacts' || method === 'GetSignedArtifactURL'
+      const {body} = await this.retryableRequest(
+        async () => this.httpClient.post(url, JSON.stringify(data), headers),
+        retryNetworkErrors
       )
 
       return body
     } catch (error) {
-      throw new Error(`Failed to ${method}: ${error.message}`)
+      const message = `Failed to ${method}: ${error.message}`
+      if (error instanceof NetworkError) {
+        error.message = message
+        throw error
+      }
+      throw new Error(message)
     }
   }
 
   async retryableRequest(
-    operation: () => Promise<HttpClientResponse>
+    operation: () => Promise<HttpClientResponse>,
+    retryNetworkErrors: boolean
   ): Promise<{response: HttpClientResponse; body: object}> {
     let attempt = 0
     let errorMessage = ''
@@ -82,6 +92,7 @@ class ArtifactHttpClient implements Rpc {
     while (attempt < this.maxAttempts) {
       let isRetryable = false
       let retryAfterSeconds: number | undefined
+      let networkError: NetworkError | undefined
 
       try {
         const response = await operation()
@@ -117,11 +128,16 @@ class ArtifactHttpClient implements Rpc {
         }
 
         if (NetworkError.isNetworkErrorCode(error?.code)) {
-          throw new NetworkError(error?.code)
+          networkError = new NetworkError(error.code)
+          // Keep the original error out of enumerable properties, like Error.cause.
+          Object.defineProperty(networkError, 'cause', {value: error})
+          if (!retryNetworkErrors) {
+            throw networkError
+          }
         }
 
         isRetryable = true
-        errorMessage = error.message
+        errorMessage = networkError?.code ?? error.message
       }
 
       if (!isRetryable) {
@@ -129,8 +145,11 @@ class ArtifactHttpClient implements Rpc {
       }
 
       if (attempt + 1 === this.maxAttempts) {
-        throw new Error(
-          `Failed to make request after ${this.maxAttempts} attempts: ${errorMessage}`
+        throw (
+          networkError ??
+          new Error(
+            `Failed to make request after ${this.maxAttempts} attempts: ${errorMessage}`
+          )
         )
       }
 
@@ -142,8 +161,11 @@ class ArtifactHttpClient implements Rpc {
         totalRetryWaitMilliseconds + retryTimeMilliseconds >
         this.retryTimeoutMilliseconds
       ) {
-        throw new Error(
-          `Retry wait of ${retryTimeMilliseconds} ms would exceed the maximum total retry wait of ${this.retryTimeoutMilliseconds} ms: ${errorMessage}`
+        throw (
+          networkError ??
+          new Error(
+            `Retry wait of ${retryTimeMilliseconds} ms would exceed the maximum total retry wait of ${this.retryTimeoutMilliseconds} ms: ${errorMessage}`
+          )
         )
       }
       info(
