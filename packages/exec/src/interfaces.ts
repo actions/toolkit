@@ -1,8 +1,10 @@
 import * as stream from 'stream'
+import {Abortable} from 'events'
+
 /**
  * Interface for exec options
  */
-export interface ExecOptions {
+export interface ExecOptions extends Abortable {
   /** optional working directory.  defaults to current */
   cwd?: string
 
