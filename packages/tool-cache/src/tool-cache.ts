@@ -370,11 +370,33 @@ async function extractZipWin(file: string, dest: string): Promise<void> {
     core.debug(`Using pwsh at path: ${pwshPath}`)
     await exec(`"${pwshPath}"`, args)
   } else {
+    //Windows PowerShell runs on .NET Framework, which has no ExtractToDirectory overload with an overwrite flag.
+    //Newer Microsoft.PowerShell.Archive versions call that overload from Expand-Archive and throw a MethodException,
+    //so fall back to extracting each entry with ExtractToFile(entry, path, $true) to keep the overwrite behavior.
+    const zipFileFallback = [
+      `function Expand-ZipFileFallback {`,
+      `$zip = [System.IO.Compression.ZipFile]::OpenRead('${escapedFile}') ;`,
+      `try {`,
+      `$root = [System.IO.Path]::GetFullPath('${escapedDest}').TrimEnd('\\') + '\\' ;`,
+      `foreach ($entry in $zip.Entries) {`,
+      `$target = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, $entry.FullName)) ;`,
+      `if (-not $target.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) { throw ('Zip entry is outside the destination directory: ' + $entry.FullName) } ;`,
+      `if ($entry.Name -eq '') { [void][System.IO.Directory]::CreateDirectory($target) }`,
+      `else { [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($target)) ; [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $true) }`,
+      `}`,
+      `} finally { $zip.Dispose() }`,
+      `} ;`
+    ].join(' ')
+
     const powershellCommand = [
       `$ErrorActionPreference = 'Stop' ;`,
       `try { Add-Type -AssemblyName System.IO.Compression.FileSystem } catch { } ;`,
-      `if ((Get-Command -Name Expand-Archive -Module Microsoft.PowerShell.Archive -ErrorAction Ignore)) { Expand-Archive -LiteralPath '${escapedFile}' -DestinationPath '${escapedDest}' -Force }`,
-      `else {[System.IO.Compression.ZipFile]::ExtractToDirectory('${escapedFile}', '${escapedDest}', $true) }`
+      zipFileFallback,
+      `if ((Get-Command -Name Expand-Archive -Module Microsoft.PowerShell.Archive -ErrorAction Ignore)) {`,
+      `try { Expand-Archive -LiteralPath '${escapedFile}' -DestinationPath '${escapedDest}' -Force }`,
+      `catch { if (($_.Exception.GetType().FullName -eq 'System.Management.Automation.MethodException') -or ($_.Exception.GetType().FullName -eq 'System.Management.Automation.RuntimeException') ){ Expand-ZipFileFallback } else { throw $_ } }`,
+      `}`,
+      `else { Expand-ZipFileFallback }`
     ].join(' ')
 
     const args = [
