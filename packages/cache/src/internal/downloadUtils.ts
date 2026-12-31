@@ -403,6 +403,8 @@ export async function downloadCacheStorageSDK(
 
     // Updated segment size to 128MB = 134217728 bytes, to complete a segment faster and fail fast
     const maxSegmentSize = Math.min(134217728, buffer.constants.MAX_LENGTH)
+    // Each segment is written synchronously before the next download starts.
+    const segmentBuffer = Buffer.alloc(Math.min(maxSegmentSize, contentLength))
     const downloadProgress = new DownloadProgress(contentLength)
 
     const fd = fs.openSync(archivePath, 'w')
@@ -423,7 +425,7 @@ export async function downloadCacheStorageSDK(
         downloadProgress.nextSegment(segmentSize)
         const result = await promiseWithTimeout(
           options.segmentTimeoutInMs || 3600000,
-          client.downloadToBuffer(segmentStart, segmentSize, {
+          client.downloadToBuffer(segmentBuffer, segmentStart, segmentSize, {
             abortSignal,
             concurrency: options.downloadConcurrency,
             onProgress: downloadProgress.onProgress()
@@ -435,7 +437,7 @@ export async function downloadCacheStorageSDK(
             'Aborting cache download as the download time exceeded the timeout.'
           )
         } else if (Buffer.isBuffer(result)) {
-          fs.writeFileSync(fd, result)
+          fs.writeFileSync(fd, result.subarray(0, segmentSize))
         }
       }
     } finally {

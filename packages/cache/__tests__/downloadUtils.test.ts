@@ -1,5 +1,49 @@
 import * as core from '@actions/core'
-import {DownloadProgress} from '../src/internal/downloadUtils'
+import {BlockBlobClient} from '@azure/storage-blob'
+import * as fs from 'fs'
+import * as os from 'os'
+import * as path from 'path'
+import {
+  downloadCacheStorageSDK,
+  DownloadProgress
+} from '../src/internal/downloadUtils'
+
+jest.mock('@azure/storage-blob', () => ({BlockBlobClient: jest.fn()}))
+// Exercise multiple segments without allocating a 128 MiB fixture.
+jest.mock('buffer', () => ({
+  ...jest.requireActual('buffer'),
+  constants: {MAX_LENGTH: 4}
+}))
+
+test('Azure download reuses the buffer and writes only the final segment bytes', async () => {
+  const data = Buffer.from('abcdef')
+  const downloadToBuffer = jest.fn(async (target, offset, count, options) => {
+    data.copy(target, 0, offset, offset + count)
+    options.onProgress({loadedBytes: count})
+    return target
+  })
+  ;(BlockBlobClient as jest.Mock).mockImplementationOnce(() => ({
+    getProperties: async () => ({contentLength: data.length}),
+    downloadToBuffer
+  }))
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cache-download-'))
+  const archive = path.join(dir, 'archive')
+  try {
+    await downloadCacheStorageSDK(
+      'https://example.blob.core.windows.net/cache',
+      archive,
+      {}
+    )
+    expect(fs.readFileSync(archive)).toEqual(data)
+    expect(downloadToBuffer).toHaveBeenCalledTimes(2)
+    expect(downloadToBuffer.mock.calls[1][0]).toBe(
+      downloadToBuffer.mock.calls[0][0]
+    )
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true})
+  }
+})
 
 test('download progress tracked correctly', () => {
   const progress = new DownloadProgress(1000)
