@@ -92,14 +92,14 @@ export class HttpClientResponse {
   message: http.IncomingMessage
   async readBody(): Promise<string> {
     return new Promise<string>(async resolve => {
-      let output = Buffer.alloc(0)
+      const chunks: Buffer[] = []
 
       this.message.on('data', (chunk: Buffer) => {
-        output = Buffer.concat([output, chunk])
+        chunks.push(chunk)
       })
 
       this.message.on('end', () => {
-        resolve(output.toString())
+        resolve(Buffer.concat(chunks).toString())
       })
     })
   }

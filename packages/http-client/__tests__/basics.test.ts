@@ -3,6 +3,7 @@
 import * as httpm from '..'
 import * as path from 'path'
 import * as fs from 'fs'
+import {EventEmitter} from 'events'
 
 const sampleFilePath: string = path.join(__dirname, 'testoutput.txt')
 
@@ -29,6 +30,25 @@ describe('basics', () => {
   it('constructs', () => {
     const http: httpm.HttpClient = new httpm.HttpClient('thttp-client-tests')
     expect(http).toBeDefined()
+  })
+
+  it('readBody joins chunks, including a split multi-byte character', async () => {
+    const message = new EventEmitter()
+    const res = new httpm.HttpClientResponse(message as any)
+    const body = res.readBody()
+    // 'é' is two bytes in UTF-8; split it across chunks
+    message.emit('data', Buffer.from([0x61, 0xc3]))
+    message.emit('data', Buffer.from([0xa9, 0x62]))
+    message.emit('end')
+    expect(await body).toBe('aéb')
+  })
+
+  it('readBody returns an empty string for an empty body', async () => {
+    const message = new EventEmitter()
+    const res = new httpm.HttpClientResponse(message as any)
+    const body = res.readBody()
+    message.emit('end')
+    expect(await body).toBe('')
   })
 
   // responses from httpbin return something like:
