@@ -86,19 +86,29 @@ export class ToolRunner extends events.EventEmitter {
     onLine: (line: string) => void
   ): string {
     try {
-      let s = strBuffer + data.toString()
+      const chunk = data.toString()
+      // Avoid scanning (and flattening) the whole buffered partial line
+      // when this chunk cannot complete a line.
+      if (!chunk.includes('\n')) {
+        return strBuffer + chunk
+      }
+
+      const s = strBuffer + chunk
+      let start = 0
       let n = s.indexOf('\n')
 
       while (n > -1) {
-        const line = s.substring(0, n > 0 && s[n - 1] === '\r' ? n - 1 : n)
+        const line = s.substring(
+          start,
+          n > start && s[n - 1] === '\r' ? n - 1 : n
+        )
         onLine(line)
 
-        // the rest of the string ...
-        s = s.substring(n + 1)
-        n = s.indexOf('\n')
+        start = n + 1
+        n = s.indexOf('\n', start)
       }
 
-      return s
+      return s.substring(start)
     } catch (err) {
       // streaming lines to console is best effort.  Don't fail a build.
       this._debug(`error processing line. Failed with error ${err}`)
@@ -451,15 +461,23 @@ export class ToolRunner extends events.EventEmitter {
             optionsNonNull.outStream.write(data)
           }
 
-          stdbuffer = this._processLineBuffer(
-            data,
-            stdbuffer,
-            (line: string) => {
-              if (this.options.listeners && this.options.listeners.stdline) {
-                this.options.listeners.stdline(line)
+          // Only split lines when someone is listening for them. The
+          // final partial line is emitted on this instance, so check
+          // both listener registrations.
+          if (
+            (this.options.listeners && this.options.listeners.stdline) ||
+            this.listenerCount('stdline') > 0
+          ) {
+            stdbuffer = this._processLineBuffer(
+              data,
+              stdbuffer,
+              (line: string) => {
+                if (this.options.listeners && this.options.listeners.stdline) {
+                  this.options.listeners.stdline(line)
+                }
               }
-            }
-          )
+            )
+          }
         })
       }
 
@@ -482,15 +500,20 @@ export class ToolRunner extends events.EventEmitter {
             s.write(data)
           }
 
-          errbuffer = this._processLineBuffer(
-            data,
-            errbuffer,
-            (line: string) => {
-              if (this.options.listeners && this.options.listeners.errline) {
-                this.options.listeners.errline(line)
+          if (
+            (this.options.listeners && this.options.listeners.errline) ||
+            this.listenerCount('errline') > 0
+          ) {
+            errbuffer = this._processLineBuffer(
+              data,
+              errbuffer,
+              (line: string) => {
+                if (this.options.listeners && this.options.listeners.errline) {
+                  this.options.listeners.errline(line)
+                }
               }
-            }
-          )
+            )
+          }
         })
       }
 
