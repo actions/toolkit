@@ -1,6 +1,5 @@
 import * as core from '@actions/core'
 import {HttpClient, HttpClientResponse} from '@actions/http-client'
-import {BlockBlobClient} from '@azure/storage-blob'
 import {TransferProgressEvent} from '@azure/core-rest-pipeline'
 import * as buffer from 'buffer'
 import * as fs from 'fs'
@@ -374,6 +373,7 @@ export async function downloadCacheStorageSDK(
   archivePath: string,
   options: DownloadOptions
 ): Promise<void> {
+  const {BlockBlobClient} = await import('@azure/storage-blob')
   const client = new BlockBlobClient(archiveLocation, undefined, {
     retryOptions: {
       // Override the timeout used when downloading each 4 MB chunk

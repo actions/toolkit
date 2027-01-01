@@ -1,8 +1,6 @@
 import * as core from '@actions/core'
-import {
-  BlobClient,
+import type {
   BlobUploadCommonResponse,
-  BlockBlobClient,
   BlockBlobParallelUploadOptions
 } from '@azure/storage-blob'
 import {TransferProgressEvent} from '@azure/core-rest-pipeline'
@@ -134,8 +132,9 @@ export async function uploadCacheArchiveSDK(
   archivePath: string,
   options?: UploadOptions
 ): Promise<BlobUploadCommonResponse> {
-  const blobClient: BlobClient = new BlobClient(signedUploadURL)
-  const blockBlobClient: BlockBlobClient = blobClient.getBlockBlobClient()
+  const {BlobClient} = await import('@azure/storage-blob')
+  const blobClient = new BlobClient(signedUploadURL)
+  const blockBlobClient = blobClient.getBlockBlobClient()
   const uploadProgress = new UploadProgress(options?.archiveSizeBytes ?? 0)
 
   // Specify data transfer options
