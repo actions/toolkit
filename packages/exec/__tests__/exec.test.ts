@@ -40,6 +40,18 @@ describe('ToolRunner line buffering', () => {
       chunks: ['fir', 'st\nsecond\r', '\n\npartial'],
       lines: ['first', 'second', ''],
       remainder: 'partial'
+    },
+    {
+      name: 'no newline until a later chunk',
+      chunks: ['abc', 'def', '\r', '\nghi'],
+      lines: ['abcdef'],
+      remainder: 'ghi'
+    },
+    {
+      name: 'empty CRLF line',
+      chunks: ['first\n\r\n'],
+      lines: ['first', ''],
+      remainder: ''
     }
   ])('Handles $name', ({chunks, lines, remainder}) => {
     const runner = new ToolRunner(process.execPath)
@@ -349,6 +361,21 @@ describe('@actions/exec', () => {
     )
     expect(exitCode).toBe(0)
     expect(Buffer.byteLength(largeLine)).toEqual(2 ** 16 + 1)
+  })
+
+  it('Emits final partial line to instance stdline listener', async () => {
+    const stdOutPath: string = path.join(
+      __dirname,
+      'scripts',
+      'stdoutoutput.cjs'
+    )
+    const nodePath: string = await io.which('node', true)
+    const runner = new ToolRunner(nodePath, [stdOutPath], getExecOptions())
+    const lines: string[] = []
+    runner.on('stdline', (line: string) => lines.push(line))
+
+    expect(await runner.exec()).toBe(0)
+    expect(lines).toEqual(['this is output to stdout'])
   })
 
   it('Handles stdin shell', async () => {
