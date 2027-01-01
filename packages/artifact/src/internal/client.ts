@@ -11,20 +11,6 @@ import {
   FindOptions,
   DeleteArtifactResponse
 } from './shared/interfaces.js'
-import {uploadArtifact} from './upload/upload-artifact.js'
-import {
-  downloadArtifactPublic,
-  downloadArtifactInternal
-} from './download/download-artifact.js'
-import {
-  deleteArtifactPublic,
-  deleteArtifactInternal
-} from './delete/delete-artifact.js'
-import {getArtifactPublic, getArtifactInternal} from './find/get-artifact.js'
-import {
-  listArtifactsPublic,
-  listArtifactsInternal
-} from './find/list-artifacts.js'
 import {GHESNotSupportedError} from './shared/errors.js'
 
 /**
@@ -124,6 +110,7 @@ export class DefaultArtifactClient implements ArtifactClient {
         throw new GHESNotSupportedError()
       }
 
+      const {uploadArtifact} = await import('./upload/upload-artifact.js')
       return uploadArtifact(name, files, rootDirectory, options)
     } catch (error) {
       warning(
@@ -146,6 +133,10 @@ If the error persists, please check whether Actions is operating normally at [ht
       if (isGhes()) {
         throw new GHESNotSupportedError()
       }
+
+      const {downloadArtifactPublic, downloadArtifactInternal} = await import(
+        './download/download-artifact.js'
+      )
 
       if (options?.findBy) {
         const {
@@ -184,6 +175,10 @@ If the error persists, please check whether Actions and API requests are operati
         throw new GHESNotSupportedError()
       }
 
+      const {listArtifactsPublic, listArtifactsInternal} = await import(
+        './find/list-artifacts.js'
+      )
+
       if (options?.findBy) {
         const {
           findBy: {workflowRunId, repositoryOwner, repositoryName, token}
@@ -221,6 +216,10 @@ If the error persists, please check whether Actions and API requests are operati
         throw new GHESNotSupportedError()
       }
 
+      const {getArtifactPublic, getArtifactInternal} = await import(
+        './find/get-artifact.js'
+      )
+
       if (options?.findBy) {
         const {
           findBy: {workflowRunId, repositoryOwner, repositoryName, token}
@@ -256,6 +255,10 @@ If the error persists, please check whether Actions and API requests are operati
       if (isGhes()) {
         throw new GHESNotSupportedError()
       }
+
+      const {deleteArtifactPublic, deleteArtifactInternal} = await import(
+        './delete/delete-artifact.js'
+      )
 
       if (options?.findBy) {
         const {

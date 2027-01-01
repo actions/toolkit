@@ -4,7 +4,6 @@ import * as crypto from 'crypto'
 import * as stream from 'stream'
 import * as path from 'path'
 
-import * as github from '@actions/github'
 import * as core from '@actions/core'
 import * as httpClient from '@actions/http-client'
 import unzip from 'unzip-stream'
@@ -182,7 +181,8 @@ export async function downloadArtifactPublic(
 ): Promise<DownloadArtifactResponse> {
   const downloadPath = await resolveOrCreateDirectory(options?.path)
 
-  const api = github.getOctokit(token)
+  const {getOctokit} = await import('@actions/github')
+  const api = getOctokit(token)
 
   let digestMismatch = false
 
